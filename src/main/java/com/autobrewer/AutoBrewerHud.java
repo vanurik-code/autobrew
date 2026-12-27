@@ -8,9 +8,16 @@ import net.minecraft.text.Text;
 
 /**
  * Компактная информационная табличка (HUD overlay) в левом верхнем углу.
+ * Использует полные 32-битные ARGB-цвета (0xFF......), обязательные в Minecraft 1.21.x.
  * Также вызывает покадровое обновление сглаживания камеры (HumanController.onRenderFrame).
  */
 public final class AutoBrewerHud {
+    private static final int BG_COLOR = 0xCC181A20;
+    private static final int ACCENT_COLOR = 0xFFCC9933;
+    private static final int TEXT_WHITE = 0xFFFFFFFF;
+    private static final int TEXT_LIGHT = 0xFFE5E7EB;
+    private static final int TEXT_MUTED = 0xFF9CA3AF;
+
     private AutoBrewerHud() {}
 
     public static void render(DrawContext context, RenderTickCounter tickCounter) {
@@ -23,9 +30,11 @@ public final class AutoBrewerHud {
         engine.onRenderFrame(client);
 
         if (!config.showHud || !engine.isRunning()) return;
-        if (client.options.hudHidden) return;
+        if (client.options == null || client.options.hudHidden) return;
 
         TextRenderer tr = client.textRenderer;
+        if (tr == null) return;
+
         PotionRecipes.Recipe recipe = PotionRecipes.get(config.recipeName);
         String recipeLine = recipe != null
                 ? recipe.displayName() + " • " + capitalize(config.getModifierEnum().getDisplayName())
@@ -45,12 +54,13 @@ public final class AutoBrewerHud {
                 ? String.format("Стойки: %d/%d варятся (%dс)", brewingStands, totalStands, waitSec)
                 : String.format("Стойки: %d/%d готовы", totalStands, totalStands);
 
-        String line1 = "§6AutoBrewer §7• " + statusColor + statusBadge;
-        String line2 = "§7Рецепт: §f" + recipeLine;
-        String line3 = "§7Этап: §b" + actionLine;
-        String line4 = "§7Сварено: §a" + engine.getSessionBrewed() + " шт. §8(всего " + config.totalBrewed + ")";
-        String line5 = "§7Хватит ещё: §e" + remainingText;
-        String line6 = "§7" + standsLine;
+        Text line1 = Text.literal("§6AutoBrewer §7• " + statusColor + statusBadge);
+        Text line2 = Text.literal("§7Рецепт: §f" + recipeLine);
+        Text line3 = Text.literal("§7Этап: §b" + actionLine);
+        String soldPart = engine.getSoldCount() > 0 ? " §7| Продано: §6" + engine.getSoldCount() : "";
+        Text line4 = Text.literal("§7Сварено: §a" + engine.getSessionBrewed() + " шт. §8(всего " + config.totalBrewed + ")" + soldPart);
+        Text line5 = Text.literal("§7Хватит ещё: §e" + remainingText);
+        Text line6 = Text.literal("§7" + standsLine);
 
         int maxW = Math.max(
                 tr.getWidth(line1),
@@ -63,19 +73,23 @@ public final class AutoBrewerHud {
         int x = 8;
         int y = 8;
         int pad = 6;
-        int w = maxW + pad * 2;
-        int h = 6 * 11 + pad * 2 + 2;
+        int lineStep = 11;
+        int w = Math.max(130, maxW + pad * 2);
+        int h = 6 * lineStep + pad * 2 + 2;
 
-        context.fill(x, y, x + w, y + h, 0xB8181A20);
-        context.fill(x, y, x + w, y + 2, 0xFFCC9933);
+        // 1. Фон
+        context.fill(x, y, x + w, y + h, BG_COLOR);
+        // 2. Верхняя золотая полоска-акцент
+        context.fill(x, y, x + w, y + 2, ACCENT_COLOR);
 
+        // 3. Текст (с полным alpha 0xFF, иначе в 1.21.11 он невидим!)
         int ty = y + pad + 2;
-        context.drawTextWithShadow(tr, Text.literal(line1), x + pad, ty, 0xFFFFFF); ty += 11;
-        context.drawTextWithShadow(tr, Text.literal(line2), x + pad, ty, 0xEEEEEE); ty += 11;
-        context.drawTextWithShadow(tr, Text.literal(line3), x + pad, ty, 0xEEEEEE); ty += 11;
-        context.drawTextWithShadow(tr, Text.literal(line4), x + pad, ty, 0xEEEEEE); ty += 11;
-        context.drawTextWithShadow(tr, Text.literal(line5), x + pad, ty, 0xEEEEEE); ty += 11;
-        context.drawTextWithShadow(tr, Text.literal(line6), x + pad, ty, 0xCCCCCC);
+        context.drawTextWithShadow(tr, line1, x + pad, ty, TEXT_WHITE); ty += lineStep;
+        context.drawTextWithShadow(tr, line2, x + pad, ty, TEXT_LIGHT); ty += lineStep;
+        context.drawTextWithShadow(tr, line3, x + pad, ty, TEXT_LIGHT); ty += lineStep;
+        context.drawTextWithShadow(tr, line4, x + pad, ty, TEXT_LIGHT); ty += lineStep;
+        context.drawTextWithShadow(tr, line5, x + pad, ty, TEXT_LIGHT); ty += lineStep;
+        context.drawTextWithShadow(tr, line6, x + pad, ty, TEXT_MUTED);
     }
 
     private static String capitalize(String s) {

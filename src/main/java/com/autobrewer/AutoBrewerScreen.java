@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
 public class AutoBrewerScreen extends Screen {
     private static final int VISIBLE_ROWS = 8;
     private static final int ROW_HEIGHT = 20;
-    private static final int PANEL_HEIGHT = 318;
+    private static final int PANEL_HEIGHT = 344;
 
     private final Screen parent;
     private final BrewerConfig config;
@@ -206,6 +206,28 @@ public class AutoBrewerScreen extends Screen {
             updateDelayLabel();
         }).dimensions(rightColX + rightColW - 26, ry, 26, 18).build());
 
+        // Авто-продажа (/ah sell) + поле цены
+        ry += 22;
+        this.addDrawableChild(ButtonWidget.builder(
+                Text.literal("Авто-продажа: " + (config.autoSellOnFull ? "§aВКЛ" : "§cВЫКЛ")),
+                btn -> {
+                    config.autoSellOnFull = !config.autoSellOnFull;
+                    config.save();
+                    btn.setMessage(Text.literal("Авто-продажа: " + (config.autoSellOnFull ? "§aВКЛ" : "§cВЫКЛ")));
+                }
+        ).dimensions(rightColX, ry, rightColW - 62, 18).build());
+
+        TextFieldWidget priceField = new TextFieldWidget(
+                this.textRenderer, rightColX + rightColW - 58, ry, 58, 18, Text.literal("Цена /ah")
+        );
+        priceField.setPlaceholder(Text.literal("Цена"));
+        priceField.setText(config.ahSellPrice != null ? config.ahSellPrice : "1000");
+        priceField.setChangedListener(val -> {
+            config.ahSellPrice = BrewerConfig.sanitizePrice(val);
+            config.save();
+        });
+        this.addDrawableChild(priceField);
+
         // Большая кнопка Старт / Стоп
         ry += 23;
         toggleButton = ButtonWidget.builder(getToggleText(), btn -> {
@@ -311,7 +333,7 @@ public class AutoBrewerScreen extends Screen {
 
         super.render(context, mouseX, mouseY, deltaTicks);
 
-        context.drawTextWithShadow(this.textRenderer, Text.literal("§6AutoBrewer §7— Minecraft 1.21.11"), leftX + 8, topY + 9, 0xFFFFFF);
+        context.drawTextWithShadow(this.textRenderer, Text.literal("§6AutoBrewer §7— Minecraft 1.21.11"), leftX + 8, topY + 9, 0xFFFFFFFF);
 
         PotionRecipes.Recipe selected = PotionRecipes.get(config.recipeName);
         String chainText = selected != null
@@ -325,12 +347,12 @@ public class AutoBrewerScreen extends Screen {
                 config.standPositions.size(),
                 config.getOutputBlockPositions().size());
 
-        context.drawTextWithShadow(this.textRenderer, Text.literal("§7Цепочка: §f" + chainText), leftX + 8, topY + PANEL_HEIGHT - 36, 0xDDDDDD);
-        context.drawTextWithShadow(this.textRenderer, Text.literal("§7" + pointsText), leftX + 8, topY + PANEL_HEIGHT - 24, 0xCCCCCC);
+        context.drawTextWithShadow(this.textRenderer, Text.literal("§7Цепочка: §f" + chainText), leftX + 8, topY + PANEL_HEIGHT - 36, 0xFFDDDDDD);
+        context.drawTextWithShadow(this.textRenderer, Text.literal("§7" + pointsText), leftX + 8, topY + PANEL_HEIGHT - 24, 0xFFCCCCCC);
         context.drawTextWithShadow(this.textRenderer,
                 Text.literal("§b" + engine.getStateDisplayName() + " §7| Сварено: §a" + engine.getSessionBrewed()
                         + " §7(всего " + config.totalBrewed + ") | §f" + engine.getLastMessage()),
-                leftX + 8, topY + PANEL_HEIGHT - 12, 0xAAAAAA);
+                leftX + 8, topY + PANEL_HEIGHT - 12, 0xFFAAAAAA);
 
         if (toggleButton != null) {
             toggleButton.setMessage(getToggleText());

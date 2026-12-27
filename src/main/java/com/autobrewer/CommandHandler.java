@@ -153,6 +153,40 @@ public final class CommandHandler {
                             engine.notify(MinecraftClient.getInstance(), "§eПлавный поворот камеры: ВЫКЛ");
                             return 1;
                         })))
+                // /ab autosell on|off
+                .then(ClientCommandManager.literal("autosell")
+                        .then(ClientCommandManager.literal("on").executes(ctx -> {
+                            config.autoSellOnFull = true;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§aАвто-продажа (/ah sell): ВКЛ");
+                            return 1;
+                        }))
+                        .then(ClientCommandManager.literal("off").executes(ctx -> {
+                            config.autoSellOnFull = false;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§eАвто-продажа (/ah sell): ВЫКЛ");
+                            return 1;
+                        })))
+                // /ab sellprice <price>
+                .then(ClientCommandManager.literal("sellprice")
+                        .then(ClientCommandManager.argument("price", StringArgumentType.word())
+                                .executes(ctx -> {
+                                    String raw = StringArgumentType.getString(ctx, "price");
+                                    return setAhPrice(config, engine, raw);
+                                })))
+                // /ab ahprice <price>
+                .then(ClientCommandManager.literal("ahprice")
+                        .then(ClientCommandManager.argument("price", StringArgumentType.word())
+                                .executes(ctx -> {
+                                    String raw = StringArgumentType.getString(ctx, "price");
+                                    return setAhPrice(config, engine, raw);
+                                })))
+                // /ab sellnow
+                .then(ClientCommandManager.literal("sellnow")
+                        .executes(ctx -> {
+                            engine.startSellNow();
+                            return 1;
+                        }))
                 // /ab hud on|off
                 .then(ClientCommandManager.literal("hud")
                         .then(ClientCommandManager.literal("on").executes(ctx -> {
@@ -201,6 +235,18 @@ public final class CommandHandler {
     private static void openMenuLater() {
         MinecraftClient client = MinecraftClient.getInstance();
         client.execute(() -> client.setScreen(new AutoBrewerScreen(client.currentScreen)));
+    }
+
+    private static int setAhPrice(BrewerConfig config, BrewerEngine engine, String raw) {
+        String clean = BrewerConfig.sanitizePrice(raw);
+        config.ahSellPrice = clean;
+        if (!config.isAhSellPriceValid()) {
+            engine.notify(MinecraftClient.getInstance(), "§cНекорректная цена: §f" + raw);
+            return 0;
+        }
+        config.save();
+        engine.notify(MinecraftClient.getInstance(), "§aЦена /ah sell установлена: §f" + clean);
+        return 1;
     }
 
     private static int selectRecipe(BrewerConfig config, BrewerEngine engine, String name, String modifier) {

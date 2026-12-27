@@ -32,6 +32,9 @@ public class BrewerConfig {
     public boolean humanMovement = true;
     public boolean smoothLook = true;
     public boolean showHud = true;
+    public boolean autoSellOnFull = false;
+    public String ahSellPrice = "1000";
+    public int ahSellDelayTicks = 25;
     public int totalBrewed = 0;
 
     public static BrewerConfig load() {
@@ -78,7 +81,26 @@ public class BrewerConfig {
         }
         if (delayTicks < 1) delayTicks = 1;
         if (delayTicks > 40) delayTicks = 40;
+        if (ahSellPrice == null) ahSellPrice = "1000";
+        ahSellPrice = sanitizePrice(ahSellPrice);
+        if (ahSellDelayTicks < 10) ahSellDelayTicks = 10;
+        if (ahSellDelayTicks > 200) ahSellDelayTicks = 200;
         if (totalBrewed < 0) totalBrewed = 0;
+    }
+
+    public static String sanitizePrice(String raw) {
+        if (raw == null) return "";
+        return raw.replace("/", "").replace(" ", "").trim();
+    }
+
+    public boolean isAhSellPriceValid() {
+        String p = sanitizePrice(ahSellPrice);
+        if (p.isEmpty()) return false;
+        try {
+            return Double.parseDouble(p) > 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     public BlockPos getInputBlockPos() {

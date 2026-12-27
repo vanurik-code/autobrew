@@ -6,6 +6,7 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.BrewingStandBlock;
 import net.minecraft.block.ChestBlock;
+import net.minecraft.block.enums.ChestType;
 import net.minecraft.block.LeveledCauldronBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
@@ -26,7 +27,9 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -52,7 +55,11 @@ public class BrewerEngine {
         OPENING_OUTPUT("Подход к выходу"),
         STORING_OUTPUT("Выгрузка"),
         CLOSING_OUTPUT("Закрытие выхода"),
-        WAITING_BREWING("Ждёт варку");
+        WAITING_BREWING("Ждёт варку"),
+        OPENING_INPUT_DEPOSIT("Складирование в input"),
+        DEPOSITING_SUPPLIES("Сброс расходников"),
+        CLOSING_INPUT_DEPOSIT("Закрытие input"),
+        SELLING_POTIONS("Продажа (/ah sell)");
 
         private final String displayName;
 
@@ -96,6 +103,12 @@ public class BrewerEngine {
     private int currentStandIndex = 0;
     private int currentOutputIndex = 0;
     private int sessionBrewed = 0;
+    private int soldCount = 0;
+    private int sellPhase = 0; // 0=select, 1=wait after send
+    private int sellHotbarSlot = -1;
+    private int sellBeforeTargetCount = 0;
+    private int sellAttemptsOnCurrent = 0;
+    private int sellConfirmWaitTicks = 0;
     private boolean expectingBotScreen = false;
     private String lastMessage = "Готов к работе.";
 
@@ -122,6 +135,57 @@ public class BrewerEngine {
 
     public int getSessionBrewed() {
         return sessionBrewed;
+    }
+
+    public int getSoldCount() {
+        return soldCount;
+    }
+
+    public void startSellNow() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || client.world == null) {
+            notify(client, "§cНужно находиться в мире.");
+            return;
+        }
+        if (!config.isAhSellPriceValid()) {
+            notify(client, "§cУкажи корректную цену /ab sellprice <цена>!");
+            return;
+        }
+        PotionRecipes.Recipe recipe = PotionRecipes.get(config.recipeName);
+        if (recipe == null) {
+            notify(client, "§cНеизвестный рецепт: " + config.recipeName);
+            return;
+        }
+        int targetCount = InventoryHelper.countTargetPotions(client, recipe, config.getModifierEnum());
+        if (targetCount <= 0) {
+            notify(client, "§eВ инвентаре нет готовых целевых зелий для продажи.");
+            return;
+        }
+        this.running = true;
+        this.pausedByUserScreen = false;
+        this.expectingBotScreen = false;
+        this.timeoutTicks = 0;
+        this.cooldownTicks = nextDelay(2);
+        enterAutoSellFlow(client);
+    }
+
+    private void enterAutoSellFlow(MinecraftClient client) {
+        human.stopMovement(client);
+        this.soldCount = 0;
+        this.sellPhase = 0;
+        this.sellHotbarSlot = -1;
+        this.sellAttemptsOnCurrent = 0;
+        this.sellConfirmWaitTicks = 0;
+        this.timeoutTicks = 0;
+        if (config.getInputBlockPos() != null) {
+            this.state = State.OPENING_INPUT_DEPOSIT;
+            this.cooldownTicks = nextDelay(config.delayTicks);
+            notify(client, "§eВыходы заполнены — сбрасываю расходники в input и выставляю на /ah sell " + BrewerConfig.sanitizePrice(config.ahSellPrice));
+        } else {
+            this.state = State.SELLING_POTIONS;
+            this.cooldownTicks = nextDelay(config.delayTicks);
+            notify(client, "§eВыставляю готовые зелья на /ah sell " + BrewerConfig.sanitizePrice(config.ahSellPrice));
+        }
     }
 
     public String getLastMessage() {
@@ -157,7 +221,7 @@ public class BrewerEngine {
             notify(client, "§cНе добавлено ни одной зельеварки! Используй /ab stand add или /ab scan.");
             return;
         }
-        if (config.getOutputBlockPositions().isEmpty()) {
+        if (getEffectiveOutputs(client.world).isEmpty()) {
             notify(client, "§cНет выходных сундуков — готовые зелья некуда складывать!");
             return;
         }
@@ -168,6 +232,7 @@ public class BrewerEngine {
         this.currentStandIndex = 0;
         this.currentOutputIndex = 0;
         this.sessionBrewed = 0;
+        this.soldCount = 0;
         this.cooldownTicks = nextDelay(2);
         this.timeoutTicks = 0;
         this.standReadyAtMs.clear();
@@ -248,6 +313,10 @@ public class BrewerEngine {
             case STORING_OUTPUT -> handleStoringOutput(client, recipe, modifier);
             case CLOSING_OUTPUT -> handleClosingOutput(client, recipe, modifier);
             case WAITING_BREWING -> handleWaitingBrewing(client, recipe, modifier);
+            case OPENING_INPUT_DEPOSIT -> handleOpeningContainer(client, config.getInputBlockPos(), State.DEPOSITING_SUPPLIES);
+            case DEPOSITING_SUPPLIES -> handleDepositingSupplies(client, recipe, modifier);
+            case CLOSING_INPUT_DEPOSIT -> handleClosingInputDeposit(client);
+            case SELLING_POTIONS -> handleSellingPotions(client, recipe, modifier);
             case IDLE -> {
                 human.stopMovement(client);
                 running = false;
@@ -826,20 +895,153 @@ public class BrewerEngine {
         return false;
     }
 
+    private void handleDepositingSupplies(MinecraftClient client, PotionRecipes.Recipe recipe, PotionRecipes.Modifier modifier) {
+        ScreenHandler handler = client.player.currentScreenHandler;
+        if (!(handler instanceof GenericContainerScreenHandler container)) {
+            state = State.CLOSING_INPUT_DEPOSIT;
+            cooldownTicks = nextDelay(config.delayTicks);
+            return;
+        }
+        int containerSize = container.getRows() * 9;
+        if (!InventoryHelper.containerHasEmptySlot(container, containerSize)) {
+            state = State.CLOSING_INPUT_DEPOSIT;
+            cooldownTicks = nextDelay(config.delayTicks);
+            return;
+        }
+        // Складываем в input всё, кроме готовых целевых зелий
+        for (int i = containerSize; i < container.slots.size(); i++) {
+            ItemStack s = container.slots.get(i).getStack();
+            if (!s.isEmpty() && !InventoryHelper.isTargetPotion(s, recipe, modifier)) {
+                InventoryHelper.quickMove(client, container, i);
+                cooldownTicks = nextDelay(config.delayTicks);
+                return;
+            }
+        }
+        state = State.CLOSING_INPUT_DEPOSIT;
+        cooldownTicks = nextDelay(config.delayTicks);
+    }
+
+    private void handleClosingInputDeposit(MinecraftClient client) {
+        if (client.player.currentScreenHandler != client.player.playerScreenHandler) {
+            client.player.closeHandledScreen();
+        }
+        expectingBotScreen = false;
+        timeoutTicks = 0;
+        sellPhase = 0;
+        sellAttemptsOnCurrent = 0;
+        state = State.SELLING_POTIONS;
+        cooldownTicks = nextDelay(config.delayTicks + 2);
+    }
+
+    private void handleSellingPotions(MinecraftClient client, PotionRecipes.Recipe recipe, PotionRecipes.Modifier modifier) {
+        human.stopMovement(client);
+        String price = BrewerConfig.sanitizePrice(config.ahSellPrice);
+        if (!config.isAhSellPriceValid()) {
+            stop("некорректная цена /ah sell.");
+            return;
+        }
+
+        if (sellPhase == 1) {
+            // Ждём подтверждения, что зелье ушло из руки/инвентаря
+            int currentTargetCount = InventoryHelper.countTargetPotions(client, recipe, modifier);
+            boolean slotCleared = sellHotbarSlot >= 0 && sellHotbarSlot < 9
+                    && !InventoryHelper.isTargetPotion(client.player.getInventory().getStack(sellHotbarSlot), recipe, modifier);
+            if (currentTargetCount < sellBeforeTargetCount || slotCleared) {
+                soldCount++;
+                sellPhase = 0;
+                sellAttemptsOnCurrent = 0;
+                sellConfirmWaitTicks = 0;
+                if (currentTargetCount <= 0) {
+                    notify(client, "§aВыставлено на /ah: §f" + soldCount + " шт. по " + price);
+                    stop("продажа завершена.");
+                    return;
+                }
+                cooldownTicks = config.humanMovement
+                        ? HumanController.randomPause(config.ahSellDelayTicks)
+                        : config.ahSellDelayTicks;
+                return;
+            }
+
+            sellConfirmWaitTicks++;
+            if (sellConfirmWaitTicks < 12) {
+                return;
+            }
+
+            // Не ушло — повторная попытка или защитная остановка после 2 попыток
+            sellConfirmWaitTicks = 0;
+            if (sellAttemptsOnCurrent >= 2) {
+                stop("Не удалось продать зелье (возможно, лимит аукциона). Продано: " + soldCount + " шт.");
+                return;
+            }
+            sellPhase = 0;
+            cooldownTicks = config.ahSellDelayTicks;
+            return;
+        }
+
+        // Фаза 0: выбрать следующее готовое целевое зелье в хотбар
+        int foundHotbar = -1;
+        for (int i = 0; i < 9; i++) {
+            if (InventoryHelper.isTargetPotion(client.player.getInventory().getStack(i), recipe, modifier)) {
+                foundHotbar = i;
+                break;
+            }
+        }
+        if (foundHotbar == -1) {
+            // Ищем в основном инвентаре (9..35) и перекладываем в текущий хотбар-слот
+            for (int i = 9; i < 36; i++) {
+                if (InventoryHelper.isTargetPotion(client.player.getInventory().getStack(i), recipe, modifier)) {
+                    int targetHotbar = client.player.getInventory().getSelectedSlot();
+                    client.interactionManager.clickSlot(
+                            client.player.playerScreenHandler.syncId,
+                            i,
+                            targetHotbar,
+                            net.minecraft.screen.slot.SlotActionType.SWAP,
+                            client.player
+                    );
+                    foundHotbar = targetHotbar;
+                    break;
+                }
+            }
+        }
+
+        if (foundHotbar == -1) {
+            notify(client, "§aВыставлено на /ah: §f" + soldCount + " шт. по " + price);
+            stop("продажа завершена.");
+            return;
+        }
+
+        sellHotbarSlot = foundHotbar;
+        client.player.getInventory().setSelectedSlot(foundHotbar);
+        sellBeforeTargetCount = InventoryHelper.countTargetPotions(client, recipe, modifier);
+        sellAttemptsOnCurrent++;
+        sellConfirmWaitTicks = 0;
+        sellPhase = 1;
+
+        // Команда БЕЗ ведущего '/'
+        client.player.networkHandler.sendChatCommand("ah sell " + price);
+        cooldownTicks = config.humanMovement ? HumanController.randomRange(6, 10) : 6;
+    }
+
     private void handleOpeningOutput(MinecraftClient client) {
-        List<BlockPos> outputs = config.getOutputBlockPositions();
+        List<BlockPos> outputs = getEffectiveOutputs(client.world);
         if (outputs.isEmpty()) {
             stop("Нет выходных сундуков — готовые зелья некуда складывать!");
             return;
         }
         if (currentOutputIndex >= outputs.size()) {
+            if (config.autoSellOnFull && config.isAhSellPriceValid()
+                    && InventoryHelper.countTargetPotions(client, PotionRecipes.get(config.recipeName), config.getModifierEnum()) > 0) {
+                enterAutoSellFlow(client);
+                return;
+            }
             stop("все выходные сундуки заполнены!");
             return;
         }
 
         BlockPos pos = outputs.get(currentOutputIndex);
-        // Дополнительная жёсткая проверка прямо перед открытием
-        if (pos.equals(config.getInputBlockPos())) {
+        // Дополнительная жёсткая проверка (обе половины двойного input-сундука!)
+        BlockPos inputPos = config.getInputBlockPos();
+        if (inputPos != null && isSameChest(client.world, pos, inputPos)) {
             currentOutputIndex++;
             return;
         }
@@ -908,7 +1110,11 @@ public class BrewerEngine {
         timeoutTicks = 0;
 
         if (InventoryHelper.countTargetPotions(client, recipe, modifier) > 0) {
-            if (currentOutputIndex >= config.getOutputBlockPositions().size()) {
+            if (currentOutputIndex >= getEffectiveOutputs(client.world).size()) {
+                if (config.autoSellOnFull && config.isAhSellPriceValid()) {
+                    enterAutoSellFlow(client);
+                    return;
+                }
                 stop("все выходные сундуки заполнены!");
                 return;
             }
@@ -959,6 +1165,58 @@ public class BrewerEngine {
         return world.getFluidState(pos).isIn(FluidTags.WATER);
     }
 
+    /**
+     * Возвращает каноническую позицию сундука: для двойного сундука — всегда одна и та же
+     * лексикографически меньшая половина (x, y, z), чтобы обе половины считались одним сундуком.
+     */
+    public BlockPos canonicalChestPos(World world, BlockPos pos) {
+        if (world == null || pos == null) return pos;
+        BlockState state = world.getBlockState(pos);
+        if (state.getBlock() instanceof ChestBlock && state.contains(ChestBlock.CHEST_TYPE)) {
+            ChestType type = state.get(ChestBlock.CHEST_TYPE);
+            if (type != ChestType.SINGLE) {
+                Direction partnerDir = ChestBlock.getFacing(state);
+                BlockPos partner = pos.offset(partnerDir);
+                if (compareBlockPos(partner, pos) < 0) {
+                    return partner;
+                }
+            }
+        }
+        return pos;
+    }
+
+    public boolean isSameChest(World world, BlockPos a, BlockPos b) {
+        if (a == null || b == null) return false;
+        if (a.equals(b)) return true;
+        return canonicalChestPos(world, a).equals(canonicalChestPos(world, b));
+    }
+
+    private int compareBlockPos(BlockPos a, BlockPos b) {
+        if (a.getX() != b.getX()) return Integer.compare(a.getX(), b.getX());
+        if (a.getY() != b.getY()) return Integer.compare(a.getY(), b.getY());
+        return Integer.compare(a.getZ(), b.getZ());
+    }
+
+    /**
+     * Возвращает дедуплицированный список выходных сундуков/бочек без половин двойного input-сундука.
+     * Работает даже если в старом config/autobrewer.json уже сохранены обе половины.
+     */
+    public List<BlockPos> getEffectiveOutputs(World world) {
+        List<BlockPos> result = new ArrayList<>();
+        Set<BlockPos> seen = new LinkedHashSet<>();
+        BlockPos inputCanon = config.getInputBlockPos() != null
+                ? canonicalChestPos(world, config.getInputBlockPos())
+                : null;
+        for (BlockPos raw : config.getOutputBlockPositions()) {
+            BlockPos canon = canonicalChestPos(world, raw);
+            if (inputCanon != null && canon.equals(inputCanon)) continue;
+            if (seen.add(canon)) {
+                result.add(canon);
+            }
+        }
+        return result;
+    }
+
     public String setInputFromCrosshair(MinecraftClient client) {
         BlockPos pos = getTargetedBlockPos(client);
         if (pos == null || client.world == null) {
@@ -967,8 +1225,12 @@ public class BrewerEngine {
         if (!isContainerBlock(client.world, pos)) {
             return "Блок под прицелом не является сундуком или бочкой.";
         }
-        config.setInputPos(pos);
-        String msg = "Input установлен: " + pos.toShortString();
+        BlockPos canon = canonicalChestPos(client.world, pos);
+        config.setInputPos(canon);
+        // Убираем обе половины нового input-сундука из выходов
+        config.outputPositions.removeIf(p -> isSameChest(client.world, p.toBlockPos(), canon));
+        config.save();
+        String msg = "Input установлен: " + canon.toShortString();
         notify(client, "§a" + msg);
         return msg;
     }
@@ -1011,13 +1273,22 @@ public class BrewerEngine {
         if (!isContainerBlock(client.world, pos)) {
             return "Блок под прицелом не является сундуком или бочкой.";
         }
-        if (pos.equals(config.getInputBlockPos())) {
+        BlockPos canon = canonicalChestPos(client.world, pos);
+        BlockPos inputPos = config.getInputBlockPos();
+        if (inputPos != null && isSameChest(client.world, canon, inputPos)) {
             String msg = "Этот сундук уже отмечен как input — его нельзя добавить в выходы!";
             notify(client, "§c" + msg);
             return msg;
         }
-        if (config.addOutput(pos)) {
-            String msg = "Добавлен выход: " + pos.toShortString() + " (всего: " + config.getOutputBlockPositions().size() + ")";
+        for (BlockPos existing : config.getOutputBlockPositions()) {
+            if (isSameChest(client.world, existing, canon)) {
+                String msg = "Этот (двойной) сундук уже добавлен в выходы!";
+                notify(client, "§e" + msg);
+                return msg;
+            }
+        }
+        if (config.addOutput(canon)) {
+            String msg = "Добавлен выход: " + canon.toShortString() + " (всего: " + getEffectiveOutputs(client.world).size() + ")";
             notify(client, "§a" + msg);
             return msg;
         }
@@ -1041,8 +1312,19 @@ public class BrewerEngine {
                     if (isBrewingStandBlock(client.world, pos)) {
                         if (config.addStand(pos)) standsAdded++;
                     } else if (isContainerBlock(client.world, pos)) {
-                        if (inputPos == null || !inputPos.equals(pos)) {
-                            if (config.addOutput(pos)) outputsAdded++;
+                        BlockPos canon = canonicalChestPos(client.world, pos);
+                        boolean isInput = inputPos != null && isSameChest(client.world, canon, inputPos);
+                        boolean alreadyOut = false;
+                        if (!isInput) {
+                            for (BlockPos existing : config.getOutputBlockPositions()) {
+                                if (isSameChest(client.world, existing, canon)) {
+                                    alreadyOut = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!isInput && !alreadyOut) {
+                            if (config.addOutput(canon)) outputsAdded++;
                         }
                     } else if (isWaterSourceBlock(client.world, pos)) {
                         double dSq = pos.getSquaredDistance(center);
