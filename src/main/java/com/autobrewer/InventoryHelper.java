@@ -71,17 +71,48 @@ public final class InventoryHelper {
     public static void moveSingleItem(MinecraftClient client, ScreenHandler handler, int fromSlot, int toSlot) {
         if (client.interactionManager == null || client.player == null) return;
         if (!handler.getCursorStack().isEmpty()) {
-            // Курсор не пуст — сперва безопасно ничего не делаем, чтобы не потерять предметы
             return;
         }
-        // ЛКМ по источнику — взять весь стак
         client.interactionManager.clickSlot(handler.syncId, fromSlot, 0, SlotActionType.PICKUP, client.player);
-        // ПКМ по цели — положить ровно 1 предмет
         client.interactionManager.clickSlot(handler.syncId, toSlot, 1, SlotActionType.PICKUP, client.player);
-        // Если на курсоре остался остаток — вернуть его в исходный слот
         if (!handler.getCursorStack().isEmpty()) {
             client.interactionManager.clickSlot(handler.syncId, fromSlot, 0, SlotActionType.PICKUP, client.player);
         }
+    }
+
+    /**
+     * Переключает активный слот хотбара на предмет {@code item} (используя getSelectedSlot/setSelectedSlot из 1.21.5+).
+     * Если предмет лежит только в основном инвентаре (9..35), перекладывает его в текущий слот хотбара через SWAP.
+     */
+    public static boolean selectOrSwapHotbarItem(MinecraftClient client, Item item) {
+        if (client.player == null || client.interactionManager == null) return false;
+
+        // 1. Сначала ищем на хотбаре (0..8)
+        for (int i = 0; i < 9; i++) {
+            ItemStack s = client.player.getInventory().getStack(i);
+            if (!s.isEmpty() && s.isOf(item)) {
+                client.player.getInventory().setSelectedSlot(i);
+                return true;
+            }
+        }
+
+        // 2. Ищем в основном инвентаре (9..35)
+        for (int i = 9; i < 36; i++) {
+            ItemStack s = client.player.getInventory().getStack(i);
+            if (!s.isEmpty() && s.isOf(item)) {
+                int hotbarSlot = client.player.getInventory().getSelectedSlot();
+                // В playerScreenHandler слоты основного инвентаря совпадают по индексам 9..35
+                client.interactionManager.clickSlot(
+                        client.player.playerScreenHandler.syncId,
+                        i,
+                        hotbarSlot,
+                        SlotActionType.SWAP,
+                        client.player
+                );
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

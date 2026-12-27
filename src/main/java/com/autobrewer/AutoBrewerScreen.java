@@ -16,8 +16,9 @@ import java.util.stream.Collectors;
  * Открывается по клавише O, команде /ab (или /ab menu), либо через Mod Menu.
  */
 public class AutoBrewerScreen extends Screen {
-    private static final int VISIBLE_ROWS = 7;
+    private static final int VISIBLE_ROWS = 8;
     private static final int ROW_HEIGHT = 20;
+    private static final int PANEL_HEIGHT = 318;
 
     private final Screen parent;
     private final BrewerConfig config;
@@ -50,16 +51,16 @@ public class AutoBrewerScreen extends Screen {
         this.clearChildren();
         this.recipeRowButtons.clear();
 
-        int panelW = Math.min(540, this.width - 20);
+        int panelW = Math.min(560, this.width - 16);
         int leftX = (this.width - panelW) / 2;
-        int topY = Math.max(12, (this.height - 290) / 2);
+        int topY = Math.max(8, (this.height - PANEL_HEIGHT) / 2);
 
         // Поле поиска (левая колонка)
-        int leftColW = (int) (panelW * 0.56);
+        int leftColW = (int) (panelW * 0.55);
         int rightColX = leftX + leftColW + 12;
-        int rightColW = panelW - leftColW - 12;
+        int rightColW = panelW - leftColW - 18;
 
-        searchField = new TextFieldWidget(this.textRenderer, leftX + 6, topY + 28, leftColW - 12, 18, Text.literal("Поиск"));
+        searchField = new TextFieldWidget(this.textRenderer, leftX + 6, topY + 26, leftColW - 12, 18, Text.literal("Поиск"));
         searchField.setPlaceholder(Text.literal("Поиск зелья..."));
         searchField.setText(searchQuery);
         searchField.setChangedListener(text -> {
@@ -71,7 +72,7 @@ public class AutoBrewerScreen extends Screen {
         this.addDrawableChild(searchField);
 
         // Кнопки категорий
-        int catY = topY + 50;
+        int catY = topY + 48;
         int catW = (leftColW - 16) / 5;
         addCategoryButton(leftX + 6, catY, catW, "Все", null);
         addCategoryButton(leftX + 6 + (catW + 1), catY, catW, "Баффы", PotionRecipes.Category.POSITIVE);
@@ -81,7 +82,7 @@ public class AutoBrewerScreen extends Screen {
 
         // Список рецептов (видимые строки на ButtonWidget)
         updateFilteredRecipes();
-        int listY = topY + 74;
+        int listY = topY + 70;
         for (int i = 0; i < VISIBLE_ROWS; i++) {
             final int rowIndex = i;
             ButtonWidget rowBtn = ButtonWidget.builder(Text.empty(), btn -> {
@@ -111,50 +112,83 @@ public class AutoBrewerScreen extends Screen {
             updateRecipeRowLabels();
         }).dimensions(leftX + 6 + (leftColW - 16) / 2 + 4, navY, (leftColW - 16) / 2, 18).build());
 
-        // === Правая колонка: Модификатор, Точки, Задержка, Старт/Стоп ===
-        int ry = topY + 28;
+        // === Правая колонка: Модификатор, Точки, Вода, Движение, Задержка, Старт/Стоп ===
+        int ry = topY + 26;
         int modW = (rightColW - 4) / 3;
-        addModifierButton(rightColX, ry, modW, "Обычное", PotionRecipes.Modifier.NORMAL);
+        addModifierButton(rightColX, ry, modW, "Обычн.", PotionRecipes.Modifier.NORMAL);
         addModifierButton(rightColX + modW + 2, ry, modW, "Взрывн.", PotionRecipes.Modifier.SPLASH);
         addModifierButton(rightColX + (modW + 2) * 2, ry, modW, "Туманн.", PotionRecipes.Modifier.LINGERING);
 
-        ry += 28;
+        ry += 23;
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Авто-скан (радиус 6)"), btn -> {
             engine.scanAroundPlayer(this.client, 6);
-        }).dimensions(rightColX, ry, rightColW, 20).build());
+        }).dimensions(rightColX, ry, rightColW, 19).build());
 
-        ry += 23;
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("Отметить Input (прицел)"), btn -> {
-            engine.setInputFromCrosshair(this.client);
-        }).dimensions(rightColX, ry, rightColW, 20).build());
-
-        ry += 23;
+        ry += 21;
         int halfW = (rightColW - 4) / 2;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Input (прицел)"), btn -> {
+            engine.setInputFromCrosshair(this.client);
+        }).dimensions(rightColX, ry, halfW, 19).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("+ Вода (прицел)"), btn -> {
+            engine.setWaterFromCrosshair(this.client);
+        }).dimensions(rightColX + halfW + 4, ry, halfW, 19).build());
+
+        ry += 21;
         this.addDrawableChild(ButtonWidget.builder(Text.literal("+ Зельеварка"), btn -> {
             engine.addStandFromCrosshair(this.client);
-        }).dimensions(rightColX, ry, halfW, 20).build());
+        }).dimensions(rightColX, ry, halfW, 19).build());
         this.addDrawableChild(ButtonWidget.builder(Text.literal("+ Выход"), btn -> {
             engine.addOutputFromCrosshair(this.client);
-        }).dimensions(rightColX + halfW + 4, ry, halfW, 20).build());
+        }).dimensions(rightColX + halfW + 4, ry, halfW, 19).build());
 
-        ry += 23;
+        ry += 21;
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Очистить точки"), btn -> {
             config.setInputPos(null);
+            config.setWaterPos(null);
             config.clearStands();
             config.clearOutputs();
             engine.notify(this.client, "§eВсе точки очищены.");
         }).dimensions(rightColX, ry, rightColW, 18).build());
 
+        // Переключатели: Авто-вода, Плавная ходьба, Плавный поворот
+        ry += 23;
+        this.addDrawableChild(ButtonWidget.builder(
+                Text.literal("Авто-вода: " + (config.autoFillWater ? "§aВКЛ" : "§cВЫКЛ")),
+                btn -> {
+                    config.autoFillWater = !config.autoFillWater;
+                    config.save();
+                    btn.setMessage(Text.literal("Авто-вода: " + (config.autoFillWater ? "§aВКЛ" : "§cВЫКЛ")));
+                }
+        ).dimensions(rightColX, ry, rightColW, 18).build());
+
+        ry += 20;
+        this.addDrawableChild(ButtonWidget.builder(
+                Text.literal("Ходьба: " + (config.humanMovement ? "§aВКЛ" : "§cВЫКЛ")),
+                btn -> {
+                    config.humanMovement = !config.humanMovement;
+                    config.save();
+                    btn.setMessage(Text.literal("Ходьба: " + (config.humanMovement ? "§aВКЛ" : "§cВЫКЛ")));
+                }
+        ).dimensions(rightColX, ry, halfW, 18).build());
+        this.addDrawableChild(ButtonWidget.builder(
+                Text.literal("Поворот: " + (config.smoothLook ? "§aВКЛ" : "§cВЫКЛ")),
+                btn -> {
+                    config.smoothLook = !config.smoothLook;
+                    config.save();
+                    btn.setMessage(Text.literal("Поворот: " + (config.smoothLook ? "§aВКЛ" : "§cВЫКЛ")));
+                }
+        ).dimensions(rightColX + halfW + 4, ry, halfW, 18).build());
+
         // Задержка - / +
-        ry += 28;
+        ry += 23;
         this.addDrawableChild(ButtonWidget.builder(Text.literal("−"), btn -> {
             config.delayTicks = Math.max(1, config.delayTicks - 1);
             config.save();
             updateDelayLabel();
-        }).dimensions(rightColX, ry, 28, 20).build());
+        }).dimensions(rightColX, ry, 26, 18).build());
 
         delayLabelButton = ButtonWidget.builder(Text.literal("Задержка: " + config.delayTicks + " тик."), btn -> {})
-                .dimensions(rightColX + 32, ry, rightColW - 64, 20).build();
+                .dimensions(rightColX + 30, ry, rightColW - 60, 18).build();
         delayLabelButton.active = false;
         this.addDrawableChild(delayLabelButton);
 
@@ -162,20 +196,20 @@ public class AutoBrewerScreen extends Screen {
             config.delayTicks = Math.min(40, config.delayTicks + 1);
             config.save();
             updateDelayLabel();
-        }).dimensions(rightColX + rightColW - 28, ry, 28, 20).build());
+        }).dimensions(rightColX + rightColW - 26, ry, 26, 18).build());
 
         // Большая кнопка Старт / Стоп
-        ry += 30;
+        ry += 23;
         toggleButton = ButtonWidget.builder(getToggleText(), btn -> {
             engine.toggle();
             btn.setMessage(getToggleText());
-        }).dimensions(rightColX, ry, rightColW, 26).build();
+        }).dimensions(rightColX, ry, rightColW, 24).build();
         this.addDrawableChild(toggleButton);
 
         // Кнопка Закрыть
-        ry += 30;
+        ry += 27;
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Готово"), btn -> this.close())
-                .dimensions(rightColX, ry, rightColW, 20).build());
+                .dimensions(rightColX, ry, rightColW, 18).build());
     }
 
     private void addCategoryButton(int x, int y, int w, String label, PotionRecipes.Category category) {
@@ -195,7 +229,7 @@ public class AutoBrewerScreen extends Screen {
             config.modifier = mod.getId();
             config.save();
             rebuildWidgets();
-        }).dimensions(x, y, w, 20).build());
+        }).dimensions(x, y, w, 19).build());
     }
 
     private Text getToggleText() {
@@ -260,38 +294,38 @@ public class AutoBrewerScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
-        int panelW = Math.min(540, this.width - 20);
+        int panelW = Math.min(560, this.width - 16);
         int leftX = (this.width - panelW) / 2;
-        int topY = Math.max(12, (this.height - 290) / 2);
-        int panelH = 290;
+        int topY = Math.max(8, (this.height - PANEL_HEIGHT) / 2);
 
         // Тёмный полупрозрачный фон панели
-        context.fill(leftX, topY, leftX + panelW, topY + panelH, 0xCC181A20);
+        context.fill(leftX, topY, leftX + panelW, topY + PANEL_HEIGHT, 0xCC181A20);
         context.fill(leftX, topY, leftX + panelW, topY + 2, 0xFFCC9933);
 
         super.render(context, mouseX, mouseY, deltaTicks);
 
         // Заголовок
-        context.drawTextWithShadow(this.textRenderer, Text.literal("§6AutoBrewer §7— Minecraft 1.21.11"), leftX + 8, topY + 10, 0xFFFFFF);
+        context.drawTextWithShadow(this.textRenderer, Text.literal("§6AutoBrewer §7— Minecraft 1.21.11"), leftX + 8, topY + 9, 0xFFFFFF);
 
-        // Подсказка о цепочке выбранного рецепта и текущих точках в нижней части панели
+        // Подсказка о цепочке выбранного рецепта и текущих точках
         PotionRecipes.Recipe selected = PotionRecipes.get(config.recipeName);
         String chainText = selected != null
                 ? selected.getSteps(config.getModifierEnum()).stream()
                         .map(s -> s.ingredient().getName().getString())
                         .collect(Collectors.joining(" → "))
                 : "не выбран";
-        String pointsText = String.format("Input: %s | Зельеварок: %d | Выходов: %d",
+        String pointsText = String.format("Input: %s | Вода: %s | Стендов: %d | Выходов: %d",
                 config.inputPos != null ? config.inputPos.toString() : "нет",
+                config.waterPos != null ? config.waterPos.toString() : "нет",
                 config.standPositions.size(),
                 config.outputPositions.size());
 
-        context.drawTextWithShadow(this.textRenderer, Text.literal("§7Цепочка: §f" + chainText), leftX + 8, topY + panelH - 36, 0xDDDDDD);
-        context.drawTextWithShadow(this.textRenderer, Text.literal("§7" + pointsText), leftX + 8, topY + panelH - 24, 0xCCCCCC);
+        context.drawTextWithShadow(this.textRenderer, Text.literal("§7Цепочка: §f" + chainText), leftX + 8, topY + PANEL_HEIGHT - 36, 0xDDDDDD);
+        context.drawTextWithShadow(this.textRenderer, Text.literal("§7" + pointsText), leftX + 8, topY + PANEL_HEIGHT - 24, 0xCCCCCC);
         context.drawTextWithShadow(this.textRenderer,
                 Text.literal("§b" + engine.getStateDisplayName() + " §7| Сварено: §a" + engine.getSessionBrewed()
                         + " §7(всего " + config.totalBrewed + ") | §f" + engine.getLastMessage()),
-                leftX + 8, topY + panelH - 12, 0xAAAAAA);
+                leftX + 8, topY + PANEL_HEIGHT - 12, 0xAAAAAA);
 
         if (toggleButton != null) {
             toggleButton.setMessage(getToggleText());

@@ -28,7 +28,7 @@ public final class CommandHandler {
                     openMenuLater();
                     return 1;
                 })
-                // /ab menu — открыть GUI-меню
+                // /ab menu
                 .then(ClientCommandManager.literal("menu")
                         .executes(ctx -> {
                             openMenuLater();
@@ -40,6 +40,18 @@ public final class CommandHandler {
                             engine.setInputFromCrosshair(MinecraftClient.getInstance());
                             return 1;
                         }))
+                // /ab water | /ab water clear
+                .then(ClientCommandManager.literal("water")
+                        .executes(ctx -> {
+                            engine.setWaterFromCrosshair(MinecraftClient.getInstance());
+                            return 1;
+                        })
+                        .then(ClientCommandManager.literal("clear")
+                                .executes(ctx -> {
+                                    config.setWaterPos(null);
+                                    engine.notify(MinecraftClient.getInstance(), "§eИсточник воды очищен.");
+                                    return 1;
+                                })))
                 // /ab stand add | clear
                 .then(ClientCommandManager.literal("stand")
                         .then(ClientCommandManager.literal("add")
@@ -99,6 +111,48 @@ public final class CommandHandler {
                             sendRecipesList(ctx.getSource());
                             return 1;
                         }))
+                // /ab autofill on|off
+                .then(ClientCommandManager.literal("autofill")
+                        .then(ClientCommandManager.literal("on").executes(ctx -> {
+                            config.autoFillWater = true;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§aАвтонабор воды: ВКЛ");
+                            return 1;
+                        }))
+                        .then(ClientCommandManager.literal("off").executes(ctx -> {
+                            config.autoFillWater = false;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§eАвтонабор воды: ВЫКЛ");
+                            return 1;
+                        })))
+                // /ab human on|off
+                .then(ClientCommandManager.literal("human")
+                        .then(ClientCommandManager.literal("on").executes(ctx -> {
+                            config.humanMovement = true;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§aПлавная ходьба: ВКЛ");
+                            return 1;
+                        }))
+                        .then(ClientCommandManager.literal("off").executes(ctx -> {
+                            config.humanMovement = false;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§eПлавная ходьба: ВЫКЛ");
+                            return 1;
+                        })))
+                // /ab look on|off
+                .then(ClientCommandManager.literal("look")
+                        .then(ClientCommandManager.literal("on").executes(ctx -> {
+                            config.smoothLook = true;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§aПлавный поворот камеры: ВКЛ");
+                            return 1;
+                        }))
+                        .then(ClientCommandManager.literal("off").executes(ctx -> {
+                            config.smoothLook = false;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§eПлавный поворот камеры: ВЫКЛ");
+                            return 1;
+                        })))
                 // /ab start
                 .then(ClientCommandManager.literal("start")
                         .executes(ctx -> {
@@ -164,10 +218,15 @@ public final class CommandHandler {
         PotionRecipes.Recipe recipe = PotionRecipes.get(config.recipeName);
         String recipeLabel = recipe != null ? recipe.displayName() + " (" + config.getModifierEnum().getDisplayName() + ")" : config.recipeName;
         String inputLabel = config.inputPos != null ? config.inputPos.toString() : "не задан";
+        String waterLabel = config.waterPos != null ? config.waterPos.toString() : "не задана";
         source.sendFeedback(Text.literal("§6[AutoBrewer] §fСтатус: §b" + engine.getStateDisplayName()));
         source.sendFeedback(Text.literal("§7Рецепт: §f" + recipeLabel + " §7| Задержка: §f" + config.delayTicks + " тик."));
-        source.sendFeedback(Text.literal("§7Input: §f" + inputLabel + " §7| Зельеварок: §f" + config.standPositions.size()
+        source.sendFeedback(Text.literal("§7Input: §f" + inputLabel + " §7| Вода: §f" + waterLabel
+                + " §7| Стендов: §f" + config.standPositions.size()
                 + " §7| Выходов: §f" + config.outputPositions.size()));
+        source.sendFeedback(Text.literal("§7Авто-вода: §f" + (config.autoFillWater ? "ВКЛ" : "ВЫКЛ")
+                + " §7| Ходьба: §f" + (config.humanMovement ? "ВКЛ" : "ВЫКЛ")
+                + " §7| Поворот: §f" + (config.smoothLook ? "ВКЛ" : "ВЫКЛ")));
         source.sendFeedback(Text.literal("§7Сварено за сессию: §a" + engine.getSessionBrewed()
                 + " §7| Всего: §a" + config.totalBrewed));
     }

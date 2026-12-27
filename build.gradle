@@ -21,16 +21,17 @@ dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    modImplementation "net.fabricmc:fabric-api:${project.fabric_version}"
     // Опциональная интеграция с Mod Menu (кнопка настроек в списке модов)
     modCompileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
 }
 
 processResources {
-    inputs.property "version", project.version
+    def modVersion = project.version.toString()
+    inputs.property "version", modVersion
 
     filesMatching("fabric.mod.json") {
-        expand "version": inputs.properties.version
+        expand "version": modVersion
     }
 }
 
@@ -47,10 +48,10 @@ java {
 }
 
 jar {
-	def archiveName = base.archivesName.get()
-	inputs.property "archivesName", archiveName
+    def archiveName = base.archivesName.get()
+    inputs.property "archivesName", archiveName
 
-	from("LICENSE") {
-		rename { "${it}_${archiveName}" }
-	}
+    from("LICENSE") {
+        rename { "${it}_${archiveName}" }
+    }
 }

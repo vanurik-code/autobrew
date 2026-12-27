@@ -21,11 +21,15 @@ public class BrewerConfig {
     private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("autobrewer.json");
 
     public Pos inputPos = null;
+    public Pos waterPos = null;
     public List<Pos> standPositions = new ArrayList<>();
     public List<Pos> outputPositions = new ArrayList<>();
     public String recipeName = "strength2";
     public String modifier = "normal"; // normal | splash | lingering
     public int delayTicks = 4;
+    public boolean autoFillWater = true;
+    public boolean humanMovement = true;
+    public boolean smoothLook = true;
     public int totalBrewed = 0;
 
     public static BrewerConfig load() {
@@ -77,6 +81,15 @@ public class BrewerConfig {
 
     public void setInputPos(BlockPos pos) {
         this.inputPos = pos != null ? Pos.fromBlockPos(pos) : null;
+        save();
+    }
+
+    public BlockPos getWaterBlockPos() {
+        return waterPos != null ? waterPos.toBlockPos() : null;
+    }
+
+    public void setWaterPos(BlockPos pos) {
+        this.waterPos = pos != null ? Pos.fromBlockPos(pos) : null;
         save();
     }
 
