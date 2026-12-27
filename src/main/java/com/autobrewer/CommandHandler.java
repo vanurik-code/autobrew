@@ -153,6 +153,20 @@ public final class CommandHandler {
                             engine.notify(MinecraftClient.getInstance(), "§eПлавный поворот камеры: ВЫКЛ");
                             return 1;
                         })))
+                // /ab hud on|off
+                .then(ClientCommandManager.literal("hud")
+                        .then(ClientCommandManager.literal("on").executes(ctx -> {
+                            config.showHud = true;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§aHUD-табличка: ВКЛ");
+                            return 1;
+                        }))
+                        .then(ClientCommandManager.literal("off").executes(ctx -> {
+                            config.showHud = false;
+                            config.save();
+                            engine.notify(MinecraftClient.getInstance(), "§eHUD-табличка: ВЫКЛ");
+                            return 1;
+                        })))
                 // /ab start
                 .then(ClientCommandManager.literal("start")
                         .executes(ctx -> {
@@ -223,10 +237,11 @@ public final class CommandHandler {
         source.sendFeedback(Text.literal("§7Рецепт: §f" + recipeLabel + " §7| Задержка: §f" + config.delayTicks + " тик."));
         source.sendFeedback(Text.literal("§7Input: §f" + inputLabel + " §7| Вода: §f" + waterLabel
                 + " §7| Стендов: §f" + config.standPositions.size()
-                + " §7| Выходов: §f" + config.outputPositions.size()));
+                + " §7| Выходов: §f" + config.getOutputBlockPositions().size()));
         source.sendFeedback(Text.literal("§7Авто-вода: §f" + (config.autoFillWater ? "ВКЛ" : "ВЫКЛ")
                 + " §7| Ходьба: §f" + (config.humanMovement ? "ВКЛ" : "ВЫКЛ")
-                + " §7| Поворот: §f" + (config.smoothLook ? "ВКЛ" : "ВЫКЛ")));
+                + " §7| Поворот: §f" + (config.smoothLook ? "ВКЛ" : "ВЫКЛ")
+                + " §7| HUD: §f" + (config.showHud ? "ВКЛ" : "ВЫКЛ")));
         source.sendFeedback(Text.literal("§7Сварено за сессию: §a" + engine.getSessionBrewed()
                 + " §7| Всего: §a" + config.totalBrewed));
     }

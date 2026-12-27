@@ -80,7 +80,7 @@ public class AutoBrewerScreen extends Screen {
         addCategoryButton(leftX + 6 + (catW + 1) * 3, catY, catW, "1.21", PotionRecipes.Category.TRIALS);
         addCategoryButton(leftX + 6 + (catW + 1) * 4, catY, catW, "База", PotionRecipes.Category.BASE);
 
-        // Список рецептов (видимые строки на ButtonWidget)
+        // Список рецептов
         updateFilteredRecipes();
         int listY = topY + 70;
         for (int i = 0; i < VISIBLE_ROWS; i++) {
@@ -112,7 +112,7 @@ public class AutoBrewerScreen extends Screen {
             updateRecipeRowLabels();
         }).dimensions(leftX + 6 + (leftColW - 16) / 2 + 4, navY, (leftColW - 16) / 2, 18).build());
 
-        // === Правая колонка: Модификатор, Точки, Вода, Движение, Задержка, Старт/Стоп ===
+        // === Правая колонка ===
         int ry = topY + 26;
         int modW = (rightColW - 4) / 3;
         addModifierButton(rightColX, ry, modW, "Обычн.", PotionRecipes.Modifier.NORMAL);
@@ -150,16 +150,24 @@ public class AutoBrewerScreen extends Screen {
             engine.notify(this.client, "§eВсе точки очищены.");
         }).dimensions(rightColX, ry, rightColW, 18).build());
 
-        // Переключатели: Авто-вода, Плавная ходьба, Плавный поворот
+        // Переключатели: Авто-вода / HUD, Ходьба / Поворот
         ry += 23;
         this.addDrawableChild(ButtonWidget.builder(
-                Text.literal("Авто-вода: " + (config.autoFillWater ? "§aВКЛ" : "§cВЫКЛ")),
+                Text.literal("Вода: " + (config.autoFillWater ? "§aВКЛ" : "§cВЫКЛ")),
                 btn -> {
                     config.autoFillWater = !config.autoFillWater;
                     config.save();
-                    btn.setMessage(Text.literal("Авто-вода: " + (config.autoFillWater ? "§aВКЛ" : "§cВЫКЛ")));
+                    btn.setMessage(Text.literal("Вода: " + (config.autoFillWater ? "§aВКЛ" : "§cВЫКЛ")));
                 }
-        ).dimensions(rightColX, ry, rightColW, 18).build());
+        ).dimensions(rightColX, ry, halfW, 18).build());
+        this.addDrawableChild(ButtonWidget.builder(
+                Text.literal("HUD: " + (config.showHud ? "§aВКЛ" : "§cВЫКЛ")),
+                btn -> {
+                    config.showHud = !config.showHud;
+                    config.save();
+                    btn.setMessage(Text.literal("HUD: " + (config.showHud ? "§aВКЛ" : "§cВЫКЛ")));
+                }
+        ).dimensions(rightColX + halfW + 4, ry, halfW, 18).build());
 
         ry += 20;
         this.addDrawableChild(ButtonWidget.builder(
@@ -298,16 +306,13 @@ public class AutoBrewerScreen extends Screen {
         int leftX = (this.width - panelW) / 2;
         int topY = Math.max(8, (this.height - PANEL_HEIGHT) / 2);
 
-        // Тёмный полупрозрачный фон панели
         context.fill(leftX, topY, leftX + panelW, topY + PANEL_HEIGHT, 0xCC181A20);
         context.fill(leftX, topY, leftX + panelW, topY + 2, 0xFFCC9933);
 
         super.render(context, mouseX, mouseY, deltaTicks);
 
-        // Заголовок
         context.drawTextWithShadow(this.textRenderer, Text.literal("§6AutoBrewer §7— Minecraft 1.21.11"), leftX + 8, topY + 9, 0xFFFFFF);
 
-        // Подсказка о цепочке выбранного рецепта и текущих точках
         PotionRecipes.Recipe selected = PotionRecipes.get(config.recipeName);
         String chainText = selected != null
                 ? selected.getSteps(config.getModifierEnum()).stream()
@@ -318,7 +323,7 @@ public class AutoBrewerScreen extends Screen {
                 config.inputPos != null ? config.inputPos.toString() : "нет",
                 config.waterPos != null ? config.waterPos.toString() : "нет",
                 config.standPositions.size(),
-                config.outputPositions.size());
+                config.getOutputBlockPositions().size());
 
         context.drawTextWithShadow(this.textRenderer, Text.literal("§7Цепочка: §f" + chainText), leftX + 8, topY + PANEL_HEIGHT - 36, 0xDDDDDD);
         context.drawTextWithShadow(this.textRenderer, Text.literal("§7" + pointsText), leftX + 8, topY + PANEL_HEIGHT - 24, 0xCCCCCC);

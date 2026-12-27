@@ -15,6 +15,7 @@ import java.util.List;
 
 /**
  * Конфигурация мода AutoBrewer с сохранением в config/autobrewer.json.
+ * Гарантирует, что inputPos никогда не попадает в outputPositions.
  */
 public class BrewerConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -30,6 +31,7 @@ public class BrewerConfig {
     public boolean autoFillWater = true;
     public boolean humanMovement = true;
     public boolean smoothLook = true;
+    public boolean showHud = true;
     public int totalBrewed = 0;
 
     public static BrewerConfig load() {
@@ -66,6 +68,10 @@ public class BrewerConfig {
     private void normalize() {
         if (standPositions == null) standPositions = new ArrayList<>();
         if (outputPositions == null) outputPositions = new ArrayList<>();
+        // Жёсткая защита: input-сундук никогда не может быть выходным сундуком
+        if (inputPos != null) {
+            outputPositions.removeIf(p -> p == null || p.equals(inputPos));
+        }
         if (recipeName == null || recipeName.isBlank()) recipeName = "strength2";
         if (modifier == null || (!modifier.equals("normal") && !modifier.equals("splash") && !modifier.equals("lingering"))) {
             modifier = "normal";
@@ -81,6 +87,9 @@ public class BrewerConfig {
 
     public void setInputPos(BlockPos pos) {
         this.inputPos = pos != null ? Pos.fromBlockPos(pos) : null;
+        if (this.inputPos != null && this.outputPositions != null) {
+            this.outputPositions.removeIf(p -> p.equals(this.inputPos));
+        }
         save();
     }
 
@@ -108,6 +117,7 @@ public class BrewerConfig {
 
     public boolean addOutput(BlockPos pos) {
         Pos p = Pos.fromBlockPos(pos);
+        if (inputPos != null && inputPos.equals(p)) return false;
         if (outputPositions.contains(p)) return false;
         outputPositions.add(p);
         save();
@@ -127,7 +137,10 @@ public class BrewerConfig {
 
     public List<BlockPos> getOutputBlockPositions() {
         List<BlockPos> result = new ArrayList<>(outputPositions.size());
-        for (Pos p : outputPositions) result.add(p.toBlockPos());
+        for (Pos p : outputPositions) {
+            if (inputPos != null && inputPos.equals(p)) continue;
+            result.add(p.toBlockPos());
+        }
         return result;
     }
 
