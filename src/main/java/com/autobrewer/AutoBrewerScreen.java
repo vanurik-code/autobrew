@@ -1,0 +1,312 @@
+package com.autobrewer;
+
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.text.Text;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
+
+/**
+ * Удобная встроенная GUI-менюшка AutoBrewer для Minecraft 1.21.11 (Fabric).
+ * Открывается по клавише O, команде /ab (или /ab menu), либо через Mod Menu.
+ */
+public class AutoBrewerScreen extends Screen {
+    private static final int VISIBLE_ROWS = 7;
+    private static final int ROW_HEIGHT = 20;
+
+    private final Screen parent;
+    private final BrewerConfig config;
+    private final BrewerEngine engine;
+
+    private PotionRecipes.Category selectedCategory = null; // null = все категории
+    private String searchQuery = "";
+    private int scrollOffset = 0;
+    private List<PotionRecipes.Recipe> filteredRecipes = new ArrayList<>();
+
+    private TextFieldWidget searchField;
+    private final List<ButtonWidget> recipeRowButtons = new ArrayList<>();
+    private ButtonWidget toggleButton;
+    private ButtonWidget delayLabelButton;
+
+    public AutoBrewerScreen(Screen parent) {
+        super(Text.literal("AutoBrewer — Настройка автоварки"));
+        this.parent = parent;
+        this.config = AutoBrewerClient.getConfig();
+        this.engine = AutoBrewerClient.getEngine();
+    }
+
+    @Override
+    protected void init() {
+        super.init();
+        rebuildWidgets();
+    }
+
+    private void rebuildWidgets() {
+        this.clearChildren();
+        this.recipeRowButtons.clear();
+
+        int panelW = Math.min(540, this.width - 20);
+        int leftX = (this.width - panelW) / 2;
+        int topY = Math.max(12, (this.height - 290) / 2);
+
+        // Поле поиска (левая колонка)
+        int leftColW = (int) (panelW * 0.56);
+        int rightColX = leftX + leftColW + 12;
+        int rightColW = panelW - leftColW - 12;
+
+        searchField = new TextFieldWidget(this.textRenderer, leftX + 6, topY + 28, leftColW - 12, 18, Text.literal("Поиск"));
+        searchField.setPlaceholder(Text.literal("Поиск зелья..."));
+        searchField.setText(searchQuery);
+        searchField.setChangedListener(text -> {
+            this.searchQuery = text;
+            this.scrollOffset = 0;
+            updateFilteredRecipes();
+            updateRecipeRowLabels();
+        });
+        this.addDrawableChild(searchField);
+
+        // Кнопки категорий
+        int catY = topY + 50;
+        int catW = (leftColW - 16) / 5;
+        addCategoryButton(leftX + 6, catY, catW, "Все", null);
+        addCategoryButton(leftX + 6 + (catW + 1), catY, catW, "Баффы", PotionRecipes.Category.POSITIVE);
+        addCategoryButton(leftX + 6 + (catW + 1) * 2, catY, catW, "Негат.", PotionRecipes.Category.NEGATIVE);
+        addCategoryButton(leftX + 6 + (catW + 1) * 3, catY, catW, "1.21", PotionRecipes.Category.TRIALS);
+        addCategoryButton(leftX + 6 + (catW + 1) * 4, catY, catW, "База", PotionRecipes.Category.BASE);
+
+        // Список рецептов (видимые строки на ButtonWidget)
+        updateFilteredRecipes();
+        int listY = topY + 74;
+        for (int i = 0; i < VISIBLE_ROWS; i++) {
+            final int rowIndex = i;
+            ButtonWidget rowBtn = ButtonWidget.builder(Text.empty(), btn -> {
+                int idx = scrollOffset + rowIndex;
+                if (idx >= 0 && idx < filteredRecipes.size()) {
+                    PotionRecipes.Recipe r = filteredRecipes.get(idx);
+                    config.recipeName = r.id();
+                    config.save();
+                    updateRecipeRowLabels();
+                }
+            }).dimensions(leftX + 6, listY + i * ROW_HEIGHT, leftColW - 12, ROW_HEIGHT - 2).build();
+            recipeRowButtons.add(rowBtn);
+            this.addDrawableChild(rowBtn);
+        }
+        updateRecipeRowLabels();
+
+        // Кнопки прокрутки под списком
+        int navY = listY + VISIBLE_ROWS * ROW_HEIGHT + 2;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("▲ Выше"), btn -> {
+            scrollOffset = Math.max(0, scrollOffset - 2);
+            updateRecipeRowLabels();
+        }).dimensions(leftX + 6, navY, (leftColW - 16) / 2, 18).build());
+
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("▼ Ниже"), btn -> {
+            int maxScroll = Math.max(0, filteredRecipes.size() - VISIBLE_ROWS);
+            scrollOffset = Math.min(maxScroll, scrollOffset + 2);
+            updateRecipeRowLabels();
+        }).dimensions(leftX + 6 + (leftColW - 16) / 2 + 4, navY, (leftColW - 16) / 2, 18).build());
+
+        // === Правая колонка: Модификатор, Точки, Задержка, Старт/Стоп ===
+        int ry = topY + 28;
+        int modW = (rightColW - 4) / 3;
+        addModifierButton(rightColX, ry, modW, "Обычное", PotionRecipes.Modifier.NORMAL);
+        addModifierButton(rightColX + modW + 2, ry, modW, "Взрывн.", PotionRecipes.Modifier.SPLASH);
+        addModifierButton(rightColX + (modW + 2) * 2, ry, modW, "Туманн.", PotionRecipes.Modifier.LINGERING);
+
+        ry += 28;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Авто-скан (радиус 6)"), btn -> {
+            engine.scanAroundPlayer(this.client, 6);
+        }).dimensions(rightColX, ry, rightColW, 20).build());
+
+        ry += 23;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Отметить Input (прицел)"), btn -> {
+            engine.setInputFromCrosshair(this.client);
+        }).dimensions(rightColX, ry, rightColW, 20).build());
+
+        ry += 23;
+        int halfW = (rightColW - 4) / 2;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("+ Зельеварка"), btn -> {
+            engine.addStandFromCrosshair(this.client);
+        }).dimensions(rightColX, ry, halfW, 20).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("+ Выход"), btn -> {
+            engine.addOutputFromCrosshair(this.client);
+        }).dimensions(rightColX + halfW + 4, ry, halfW, 20).build());
+
+        ry += 23;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Очистить точки"), btn -> {
+            config.setInputPos(null);
+            config.clearStands();
+            config.clearOutputs();
+            engine.notify(this.client, "§eВсе точки очищены.");
+        }).dimensions(rightColX, ry, rightColW, 18).build());
+
+        // Задержка - / +
+        ry += 28;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("−"), btn -> {
+            config.delayTicks = Math.max(1, config.delayTicks - 1);
+            config.save();
+            updateDelayLabel();
+        }).dimensions(rightColX, ry, 28, 20).build());
+
+        delayLabelButton = ButtonWidget.builder(Text.literal("Задержка: " + config.delayTicks + " тик."), btn -> {})
+                .dimensions(rightColX + 32, ry, rightColW - 64, 20).build();
+        delayLabelButton.active = false;
+        this.addDrawableChild(delayLabelButton);
+
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("+"), btn -> {
+            config.delayTicks = Math.min(40, config.delayTicks + 1);
+            config.save();
+            updateDelayLabel();
+        }).dimensions(rightColX + rightColW - 28, ry, 28, 20).build());
+
+        // Большая кнопка Старт / Стоп
+        ry += 30;
+        toggleButton = ButtonWidget.builder(getToggleText(), btn -> {
+            engine.toggle();
+            btn.setMessage(getToggleText());
+        }).dimensions(rightColX, ry, rightColW, 26).build();
+        this.addDrawableChild(toggleButton);
+
+        // Кнопка Закрыть
+        ry += 30;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Готово"), btn -> this.close())
+                .dimensions(rightColX, ry, rightColW, 20).build());
+    }
+
+    private void addCategoryButton(int x, int y, int w, String label, PotionRecipes.Category category) {
+        boolean active = selectedCategory == category;
+        String text = active ? "§e" + label : label;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal(text), btn -> {
+            this.selectedCategory = category;
+            this.scrollOffset = 0;
+            rebuildWidgets();
+        }).dimensions(x, y, w, 18).build());
+    }
+
+    private void addModifierButton(int x, int y, int w, String label, PotionRecipes.Modifier mod) {
+        boolean active = config.getModifierEnum() == mod;
+        String text = active ? "§a" + label : label;
+        this.addDrawableChild(ButtonWidget.builder(Text.literal(text), btn -> {
+            config.modifier = mod.getId();
+            config.save();
+            rebuildWidgets();
+        }).dimensions(x, y, w, 20).build());
+    }
+
+    private Text getToggleText() {
+        return engine.isRunning()
+                ? Text.literal("§c■ ОСТАНОВИТЬ")
+                : Text.literal("§a▶ ЗАПУСТИТЬ");
+    }
+
+    private void updateDelayLabel() {
+        if (delayLabelButton != null) {
+            delayLabelButton.setMessage(Text.literal("Задержка: " + config.delayTicks + " тик."));
+        }
+    }
+
+    private void updateFilteredRecipes() {
+        String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase(Locale.ROOT);
+        filteredRecipes = new ArrayList<>();
+        for (PotionRecipes.Recipe r : PotionRecipes.getAll()) {
+            if (selectedCategory != null && r.category() != selectedCategory) continue;
+            if (!q.isEmpty()
+                    && !r.displayName().toLowerCase(Locale.ROOT).contains(q)
+                    && !r.id().toLowerCase(Locale.ROOT).contains(q)) {
+                continue;
+            }
+            filteredRecipes.add(r);
+        }
+        int maxScroll = Math.max(0, filteredRecipes.size() - VISIBLE_ROWS);
+        if (scrollOffset > maxScroll) scrollOffset = maxScroll;
+    }
+
+    private void updateRecipeRowLabels() {
+        for (int i = 0; i < recipeRowButtons.size(); i++) {
+            ButtonWidget btn = recipeRowButtons.get(i);
+            int idx = scrollOffset + i;
+            if (idx < filteredRecipes.size()) {
+                PotionRecipes.Recipe r = filteredRecipes.get(idx);
+                boolean selected = r.id().equals(config.recipeName);
+                String prefix = selected ? "§a✔ " : "§f";
+                btn.setMessage(Text.literal(prefix + r.displayName() + " §7[" + r.id() + "]"));
+                btn.visible = true;
+                btn.active = true;
+            } else {
+                btn.visible = false;
+            }
+        }
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (!filteredRecipes.isEmpty()) {
+            int maxScroll = Math.max(0, filteredRecipes.size() - VISIBLE_ROWS);
+            if (verticalAmount < 0) {
+                scrollOffset = Math.min(maxScroll, scrollOffset + 1);
+            } else if (verticalAmount > 0) {
+                scrollOffset = Math.max(0, scrollOffset - 1);
+            }
+            updateRecipeRowLabels();
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+    }
+
+    @Override
+    public void render(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
+        int panelW = Math.min(540, this.width - 20);
+        int leftX = (this.width - panelW) / 2;
+        int topY = Math.max(12, (this.height - 290) / 2);
+        int panelH = 290;
+
+        // Тёмный полупрозрачный фон панели
+        context.fill(leftX, topY, leftX + panelW, topY + panelH, 0xCC181A20);
+        context.fill(leftX, topY, leftX + panelW, topY + 2, 0xFFCC9933);
+
+        super.render(context, mouseX, mouseY, deltaTicks);
+
+        // Заголовок
+        context.drawTextWithShadow(this.textRenderer, Text.literal("§6AutoBrewer §7— Minecraft 1.21.11"), leftX + 8, topY + 10, 0xFFFFFF);
+
+        // Подсказка о цепочке выбранного рецепта и текущих точках в нижней части панели
+        PotionRecipes.Recipe selected = PotionRecipes.get(config.recipeName);
+        String chainText = selected != null
+                ? selected.getSteps(config.getModifierEnum()).stream()
+                        .map(s -> s.ingredient().getName().getString())
+                        .collect(Collectors.joining(" → "))
+                : "не выбран";
+        String pointsText = String.format("Input: %s | Зельеварок: %d | Выходов: %d",
+                config.inputPos != null ? config.inputPos.toString() : "нет",
+                config.standPositions.size(),
+                config.outputPositions.size());
+
+        context.drawTextWithShadow(this.textRenderer, Text.literal("§7Цепочка: §f" + chainText), leftX + 8, topY + panelH - 36, 0xDDDDDD);
+        context.drawTextWithShadow(this.textRenderer, Text.literal("§7" + pointsText), leftX + 8, topY + panelH - 24, 0xCCCCCC);
+        context.drawTextWithShadow(this.textRenderer,
+                Text.literal("§b" + engine.getStateDisplayName() + " §7| Сварено: §a" + engine.getSessionBrewed()
+                        + " §7(всего " + config.totalBrewed + ") | §f" + engine.getLastMessage()),
+                leftX + 8, topY + panelH - 12, 0xAAAAAA);
+
+        if (toggleButton != null) {
+            toggleButton.setMessage(getToggleText());
+        }
+    }
+
+    @Override
+    public void close() {
+        if (this.client != null) {
+            this.client.setScreen(this.parent);
+        }
+    }
+
+    @Override
+    public boolean shouldPause() {
+        return false;
+    }
+}

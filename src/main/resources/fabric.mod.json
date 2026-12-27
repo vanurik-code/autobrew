@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "autobrewer",
+  "version": "${version}",
+  "name": "AutoBrewer",
+  "description": "Клиентский мод для автоматической варки всех ванильных зелий Minecraft 1.21.11 с удобной GUI-менюшкой: берёт расходники из сундука-источника, варит на зельеварках и раскладывает готовые зелья по выходным сундукам/бочкам.",
+  "authors": [
+    "AutoBrewer"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.autobrewer.AutoBrewerClient"
+    ],
+    "modmenu": [
+      "com.autobrewer.AutoBrewerModMenu"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": ">=17.0.0"
+  }
+}
